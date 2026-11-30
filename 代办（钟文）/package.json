@@ -1,0 +1,43 @@
+{
+  "name": "todo-gamification-app",
+  "version": "1.0.0",
+  "description": "养成型代办清单 - 手机App与电脑桌面端跨平台工程",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "npx serve src -p 3000",
+    "electron:start": "electron electron/main.js",
+    "build:electron": "electron-builder --win --mac",
+    "cap:sync": "cap sync",
+    "cap:open:android": "cap open android",
+    "cap:open:ios": "cap open ios",
+    "cap:build:android": "cap build android",
+    "backend:start": "node backend/server.js"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.0.0",
+    "@capacitor/cli": "^6.0.0",
+    "@capacitor/core": "^6.0.0",
+    "@capacitor/ios": "^6.0.0",
+    "cors": "^2.8.5",
+    "express": "^4.19.2",
+    "jsonwebtoken": "^9.0.2"
+  },
+  "devDependencies": {
+    "electron": "^29.1.5",
+    "electron-builder": "^24.13.3",
+    "serve": "^14.2.3"
+  },
+  "build": {
+    "appId": "com.starcontract.todorpg",
+    "productName": "星之契约待办",
+    "directories": {
+      "output": "dist-electron"
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "mac": {
+      "target": "dmg"
+    }
+  }
+}

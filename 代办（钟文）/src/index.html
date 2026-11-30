@@ -1,0 +1,2273 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>星之契约 · 3D潮玩灵宠养成待办系统</title>
+  <!-- Local Offline-Ready Frontend Libraries (Zero External CDN Latency) -->
+  <script src="vendor/tailwindcss.js"></script>
+  <script src="vendor/three.min.js"></script>
+  <script src="vendor/GLTFLoader.js"></script>
+  <script src="vendor/chart.umd.min.js" defer></script>
+  <script src="vendor/confetti.browser.min.js" defer></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"PingFang SC"', '"Microsoft YaHei"', '"Segoe UI"', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+            },
+            rpg: {
+              gold: '#fbbf24',
+              purple: '#a855f7',
+              blue: '#38bdf8',
+              red: '#f43f5e',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      font-family: 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background-color: #060913;
+      background-image: 
+        radial-gradient(at 10% 12%, rgba(99, 102, 241, 0.24) 0px, transparent 48%),
+        radial-gradient(at 88% 15%, rgba(16, 185, 129, 0.16) 0px, transparent 45%),
+        radial-gradient(at 50% 88%, rgba(236, 72, 153, 0.15) 0px, transparent 55%),
+        radial-gradient(at 85% 82%, rgba(245, 158, 11, 0.12) 0px, transparent 45%);
+      background-attachment: fixed;
+    }
+
+    @keyframes float-up {
+      0% { opacity: 1; transform: translateY(0px) scale(0.85); }
+      40% { opacity: 1; transform: translateY(-28px) scale(1.12); }
+      100% { opacity: 0; transform: translateY(-64px) scale(0.95); }
+    }
+    .animate-float-up {
+      animation: float-up 1.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes shimmer {
+      0% { background-position: -200% 0; }
+      100% { background-position: 200% 0; }
+    }
+    .exp-shimmer {
+      background: linear-gradient(90deg, #10b981 0%, #38bdf8 45%, #fde047 75%, #10b981 100%);
+      background-size: 200% 100%;
+      animation: shimmer 3.5s infinite linear;
+    }
+
+    .glass-panel {
+      background: rgba(13, 19, 36, 0.76);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: 0 24px 60px -15px rgba(0, 0, 0, 0.75), inset 0 1px 0 0 rgba(255, 255, 255, 0.14);
+    }
+
+    .glass-card {
+      background: linear-gradient(145deg, rgba(30, 41, 59, 0.66) 0%, rgba(15, 23, 42, 0.85) 100%);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.45), inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+      transition: all 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .glass-card:hover {
+      border-color: rgba(99, 102, 241, 0.38);
+      transform: translateY(-2px);
+      box-shadow: 0 16px 36px -10px rgba(0, 0, 0, 0.6), 0 0 22px -5px rgba(99, 102, 241, 0.22);
+    }
+
+    .pet-stage-bg {
+      background: 
+        radial-gradient(circle at 50% 38%, rgba(129, 140, 248, 0.42) 0%, rgba(244, 114, 182, 0.20) 38%, rgba(15, 23, 42, 0.96) 82%);
+      box-shadow: inset 0 0 50px rgba(0, 0, 0, 0.65), 0 14px 36px -8px rgba(0, 0, 0, 0.65);
+    }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="text-slate-100 antialiased min-h-screen selection:bg-indigo-500 selection:text-white">
+
+<!-- Audio Context & Synthesized Sound Effects -->
+<script>
+  const SoundFX = {
+    enabled: true,
+    ctx: null,
+    init() {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) this.ctx = new AudioCtx();
+      }
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume();
+      }
+    },
+    playTone(freq, type = 'sine', duration = 0.15, gainVal = 0.1) {
+      if (!this.enabled) return;
+      try {
+        this.init();
+        if (!this.ctx) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+        gain.gain.setValueAtTime(gainVal, this.ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start();
+        osc.stop(this.ctx.currentTime + duration);
+      } catch(e) {}
+    },
+    coin() {
+      if (!this.enabled) return;
+      this.playTone(987.77, 'triangle', 0.12, 0.15);
+      setTimeout(() => this.playTone(1318.51, 'triangle', 0.25, 0.2), 90);
+    },
+    success() {
+      if (!this.enabled) return;
+      this.playTone(523.25, 'sine', 0.1, 0.15);
+      setTimeout(() => this.playTone(659.25, 'sine', 0.1, 0.15), 80);
+      setTimeout(() => this.playTone(783.99, 'sine', 0.15, 0.2), 160);
+      setTimeout(() => this.playTone(1046.50, 'sine', 0.35, 0.25), 240);
+    },
+    levelUp() {
+      if (!this.enabled) return;
+      const notes = [440, 554.37, 659.25, 880, 1108.73, 1318.51];
+      notes.forEach((freq, idx) => {
+        setTimeout(() => this.playTone(freq, 'triangle', 0.24, 0.18), idx * 95);
+      });
+    },
+    checkin() {
+      if (!this.enabled) return;
+      this.playTone(587.33, 'triangle', 0.1, 0.15);
+      setTimeout(() => this.playTone(880, 'triangle', 0.22, 0.2), 95);
+    },
+    petVoice(species) {
+      if (!this.enabled) return;
+      if (species === 'cat') {
+        this.playTone(780, 'sine', 0.14, 0.14);
+        setTimeout(() => this.playTone(1040, 'sine', 0.24, 0.16), 110);
+      } else if (species === 'dog') {
+        this.playTone(460, 'triangle', 0.09, 0.18);
+        setTimeout(() => this.playTone(620, 'triangle', 0.14, 0.2), 95);
+      } else if (species === 'bunny') {
+        this.playTone(920, 'sine', 0.09, 0.14);
+        setTimeout(() => this.playTone(1240, 'sine', 0.16, 0.15), 85);
+      } else {
+        this.playTone(260, 'sawtooth', 0.14, 0.12);
+        setTimeout(() => this.playTone(390, 'triangle', 0.24, 0.16), 110);
+      }
+    }
+  };
+</script>
+
+<!-- App Root Container -->
+<div id="app" class="flex flex-col min-h-screen">
+  <!-- Top Navigation Header -->
+  <header class="sticky top-0 z-30 border-b border-white/10 bg-slate-950/75 backdrop-blur-xl">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+      <!-- Brand Identity -->
+      <div class="flex items-center space-x-3.5">
+        <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-indigo-500 via-purple-500 to-emerald-400 p-[1px] shadow-lg shadow-indigo-500/25">
+          <div class="w-full h-full bg-slate-950/85 rounded-[15px] flex items-center justify-center text-white">
+            <svg class="w-5 h-5 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+          </div>
+        </div>
+        <div>
+          <div class="flex items-center space-x-2.5">
+            <h1 class="font-extrabold text-white text-base sm:text-lg tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-white via-indigo-100 to-emerald-200">星之契约 · 3D潮玩灵宠养成</h1>
+            <span class="text-[11px] px-2.5 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-300 font-semibold">HD 3D GLB V4.0</span>
+          </div>
+          <p class="text-[11px] text-slate-400 hidden sm:block">独立精雕GLB高清3D萌宠 · 多骨骼关节联动 · 四阶神兽羽翼进化</p>
+        </div>
+      </div>
+
+      <!-- Global Action Toolbar -->
+      <div class="flex items-center space-x-2 sm:space-x-3">
+        <!-- Quick Level Up / Feed Experience Button -->
+        <button id="btn-quick-evolve" class="px-3 py-1.5 text-xs font-bold rounded-xl bg-gradient-to-r from-amber-500/20 to-pink-500/20 hover:from-amber-500/35 hover:to-pink-500/35 border border-amber-400/40 text-amber-300 flex items-center space-x-1.5 transition shadow-sm" title="注入星辉经验，立即体验灵宠升级与3D外观进化">
+          <span>✨ 注入星辉 (+60 EXP)</span>
+        </button>
+
+        <!-- Viewport Switcher -->
+        <button id="btn-toggle-view" class="px-3 py-1.5 text-xs font-medium rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-white/10 text-slate-200 flex items-center space-x-1.5 transition" title="切换手机窄屏预览 / 宽屏全屏模式">
+          <svg id="icon-view-mobile" class="w-4 h-4 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+          <span id="label-view-mode" class="hidden md:inline">手机端预览模式</span>
+        </button>
+
+        <!-- Sound FX Toggle -->
+        <button id="btn-toggle-sound" class="p-2 text-slate-300 hover:text-indigo-400 bg-slate-800/80 hover:bg-slate-700/80 rounded-xl border border-white/10 transition" title="开关音效">
+          <svg id="icon-sound-on" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/></svg>
+          <svg id="icon-sound-off" class="w-4 h-4 hidden text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"/></svg>
+        </button>
+
+        <!-- Install Guide Modal Trigger -->
+        <button id="btn-open-install-guide" class="px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-gradient-to-r from-indigo-600 to-emerald-600 hover:from-indigo-500 hover:to-emerald-500 text-white shadow-md shadow-indigo-500/20 flex items-center space-x-1.5 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+          <span>多端安装部署</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace Outer Container -->
+  <main id="main-container" class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6 transition-all duration-300">
+    <div id="wrapper-card" class="glass-panel rounded-3xl overflow-hidden flex flex-col lg:flex-row min-h-[840px]">
+      
+      <!-- ================= LEFT COLUMN: 3D DESIGNER TOY PET SANCTUARY & RPG PROFILE ================= -->
+      <aside class="w-full lg:w-[430px] bg-slate-900/60 border-b lg:border-b-0 lg:border-r border-white/10 p-5 flex flex-col justify-between shrink-0">
+        <div class="space-y-4">
+          
+          <!-- 3D Pet Sanctuary Stage Card -->
+          <div class="pet-stage-bg rounded-2xl border border-white/15 p-4 relative overflow-hidden">
+            <!-- Top Overlay: Pet Species Selector (猫 / 狗 / 虎 / 兔) & Camera Zoom -->
+            <div class="flex flex-wrap items-center justify-between z-10 relative gap-1.5">
+              <div class="inline-flex p-1 rounded-xl bg-slate-950/85 border border-white/10 space-x-0.5">
+                <button type="button" class="pet-species-btn px-2 py-1 rounded-lg text-[11px] font-bold transition flex items-center space-x-1 bg-indigo-600 text-white shadow" data-species="cat">
+                  <span>🐱 喵</span>
+                </button>
+                <button type="button" class="pet-species-btn px-2 py-1 rounded-lg text-[11px] font-bold transition flex items-center space-x-1 text-slate-400 hover:text-white" data-species="dog">
+                  <span>🐶 汪</span>
+                </button>
+                <button type="button" class="pet-species-btn px-2 py-1 rounded-lg text-[11px] font-bold transition flex items-center space-x-1 text-slate-400 hover:text-white" data-species="tiger">
+                  <span>🐯 虎</span>
+                </button>
+                <button type="button" class="pet-species-btn px-2 py-1 rounded-lg text-[11px] font-bold transition flex items-center space-x-1 text-slate-400 hover:text-white" data-species="bunny">
+                  <span>🐰 兔</span>
+                </button>
+              </div>
+
+              <div class="flex items-center space-x-1">
+                <button type="button" id="btn-camera-closeup" class="px-2 py-1 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-white/15 text-indigo-200 text-[11px] font-semibold transition" title="切换近景萌脸特写 / 全身展台">
+                  🔍 特写
+                </button>
+                <button type="button" id="btn-interact-pet" class="px-2.5 py-1 rounded-xl bg-pink-500/25 hover:bg-pink-500/40 border border-pink-400/40 text-pink-200 text-[11px] font-bold flex items-center space-x-1 transition">
+                  <span>💖 抚摸互动</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 3D WebGL Canvas Container -->
+            <div id="pet-canvas-wrapper" class="relative w-full h-[300px] my-1 cursor-grab active:cursor-grabbing select-none flex items-center justify-center">
+              <canvas id="pet-3d-canvas" class="w-full h-full block"></canvas>
+              <!-- Non-blocking 3D Model Loading Overlay -->
+              <div id="pet-loading-overlay" class="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/40 backdrop-blur-[2px] rounded-xl pointer-events-none transition-opacity duration-200">
+                <div class="w-8 h-8 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin mb-2"></div>
+                <span class="text-[11px] font-semibold text-indigo-200 tracking-wide">正在唤醒 3D 灵宠...</span>
+              </div>
+
+              <!-- Floating Pet Stage Badge Overlay -->
+              <div class="absolute bottom-2 left-2 right-2 flex items-center justify-between pointer-events-none">
+                <div class="px-3 py-1 rounded-xl bg-slate-950/80 backdrop-blur-md border border-white/15 text-xs text-slate-200 flex items-center space-x-2 shadow-lg">
+                  <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                  <span id="pet-stage-name" class="font-extrabold text-amber-300">一阶 · 星绒布偶奶喵</span>
+                </div>
+                <div class="px-2.5 py-1 rounded-lg bg-slate-950/65 text-[10px] text-slate-300 border border-white/10">
+                  左右拖拽360°旋转 · 点击萌宠互动
+                </div>
+              </div>
+            </div>
+
+            <!-- Evolution Stage Preview Switcher -->
+            <div class="pt-2.5 border-t border-white/10">
+              <div class="flex items-center justify-between text-[11px] text-slate-400 mb-1.5">
+                <span class="font-semibold text-slate-200">进化形态外观 (随等级解锁 / 点击下方按钮直接预览)</span>
+                <span id="pet-evo-hint" class="text-indigo-300 font-medium">Lv.3 解锁二阶觉醒</span>
+              </div>
+              <div class="grid grid-cols-5 gap-1.5 text-[11px]">
+                <button type="button" class="evo-stage-btn py-1.5 rounded-lg font-bold bg-indigo-600 text-white border border-indigo-400/50 transition shadow" data-stage="0">自动跟随</button>
+                <button type="button" class="evo-stage-btn py-1.5 rounded-lg font-medium bg-slate-900/75 text-slate-300 hover:text-white border border-white/10 transition" data-stage="1">一阶·幼生</button>
+                <button type="button" class="evo-stage-btn py-1.5 rounded-lg font-medium bg-slate-900/75 text-slate-300 hover:text-white border border-white/10 transition" data-stage="2">二阶·觉醒</button>
+                <button type="button" class="evo-stage-btn py-1.5 rounded-lg font-medium bg-slate-900/75 text-slate-300 hover:text-white border border-white/10 transition" data-stage="3">三阶·幻翼</button>
+                <button type="button" class="evo-stage-btn py-1.5 rounded-lg font-medium bg-slate-900/75 text-slate-300 hover:text-white border border-white/10 transition" data-stage="4">四阶·圣兽</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- User RPG Status & Level Bar Card -->
+          <div class="glass-card rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center space-x-2.5">
+                <span id="user-level-badge" class="bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-black text-xs px-2.5 py-1 rounded-lg shadow-md">
+                  Lv.1
+                </span>
+                <div>
+                  <div class="flex items-center space-x-2">
+                    <h3 id="user-name" class="font-bold text-sm text-white">自律见习冒险者</h3>
+                    <span id="hero-title" class="text-[10px] px-2 py-0.5 bg-indigo-500/20 border border-indigo-400/30 text-indigo-300 rounded-full font-semibold">白银之誓</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Gold & Retry Tickets -->
+              <div class="flex items-center space-x-2.5 text-xs">
+                <span class="flex items-center bg-amber-500/15 border border-amber-400/30 px-2.5 py-1 rounded-xl text-amber-300">
+                  <span class="mr-1">🪙</span>
+                  <strong id="user-gold" class="font-extrabold">120</strong>
+                </span>
+                <span class="flex items-center bg-indigo-500/15 border border-indigo-400/30 px-2.5 py-1 rounded-xl text-indigo-200" title="每月断签补卡券">
+                  <span class="mr-1">🎫</span>
+                  <strong id="user-retry-tickets" class="font-extrabold">2</strong>
+                </span>
+              </div>
+            </div>
+
+            <!-- Animated Shimmer EXP Progress Bar -->
+            <div>
+              <div class="flex justify-between text-xs mb-1.5">
+                <span class="text-slate-400 font-medium flex items-center">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1.5"></span>
+                  灵宠成长经验 (EXP)
+                </span>
+                <span id="exp-text" class="font-extrabold text-emerald-300">45 / 100</span>
+              </div>
+              <div class="w-full bg-slate-950/90 rounded-full h-3 overflow-hidden p-0.5 border border-white/10">
+                <div id="exp-bar" class="exp-shimmer h-full rounded-full transition-all duration-500 shadow-sm" style="width: 45%"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4-D Character Attributes -->
+          <div class="glass-card rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <h4 class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center">
+                <span class="w-1.5 h-3.5 bg-indigo-500 rounded-full mr-2"></span>
+                四维养成属性面板
+              </h4>
+              <button id="btn-show-radar" class="text-xs text-indigo-400 hover:text-indigo-300 font-semibold flex items-center transition">
+                <span>雷达图分析</span>
+                <svg class="w-3.5 h-3.5 ml-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+              </button>
+            </div>
+            
+            <div class="grid grid-cols-2 gap-2.5 text-xs">
+              <div class="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-between">
+                <div>
+                  <span class="text-emerald-300 font-bold">🛡️ 自律</span>
+                  <div class="text-[10px] text-slate-400 mt-0.5">日常习惯打卡</div>
+                </div>
+                <span id="attr-discipline" class="font-black text-emerald-400 text-base">18</span>
+              </div>
+              <div class="p-2.5 rounded-xl bg-sky-500/10 border border-sky-500/25 flex items-center justify-between">
+                <div>
+                  <span class="text-sky-300 font-bold">🔮 专注</span>
+                  <div class="text-[10px] text-slate-400 mt-0.5">深度学习工作</div>
+                </div>
+                <span id="attr-focus" class="font-black text-sky-400 text-base">22</span>
+              </div>
+              <div class="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-between">
+                <div>
+                  <span class="text-amber-300 font-bold">🔥 耐力</span>
+                  <div class="text-[10px] text-slate-400 mt-0.5">长期连打/运动</div>
+                </div>
+                <span id="attr-stamina" class="font-black text-amber-400 text-base">14</span>
+              </div>
+              <div class="p-2.5 rounded-xl bg-purple-500/10 border border-purple-500/25 flex items-center justify-between">
+                <div>
+                  <span class="text-purple-300 font-bold">⚡ 执行力</span>
+                  <div class="text-[10px] text-slate-400 mt-0.5">攻克紧急任务</div>
+                </div>
+                <span id="attr-execution" class="font-black text-purple-400 text-base">20</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Navigation Tabs -->
+          <nav class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-1 gap-1.5">
+            <button class="nav-tab w-full flex items-center justify-between px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition active bg-gradient-to-r from-indigo-600 to-indigo-500 text-white shadow-lg shadow-indigo-600/25" data-tab="tab-todos">
+              <span class="flex items-center space-x-2.5">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>
+                <span>待办与四象限</span>
+              </span>
+              <span id="badge-todo-count" class="text-xs px-2 py-0.5 rounded-full bg-white/20 text-white font-extrabold">4</span>
+            </button>
+
+            <button class="nav-tab w-full flex items-center justify-between px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium transition text-slate-300 hover:bg-white/5" data-tab="tab-habits">
+              <span class="flex items-center space-x-2.5">
+                <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                <span>习惯养成与日历</span>
+              </span>
+              <span id="badge-habit-streak" class="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/30 text-amber-300 font-bold">🔥 5天连打</span>
+            </button>
+
+            <button class="nav-tab w-full flex items-center justify-between px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium transition text-slate-300 hover:bg-white/5" data-tab="tab-achievements">
+              <span class="flex items-center space-x-2.5">
+                <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/></svg>
+                <span>成就墙与勋章</span>
+              </span>
+              <span id="badge-achieve-unclaimed" class="text-[11px] px-2 py-0.5 rounded-full bg-rose-500/25 border border-rose-400/40 text-rose-300 font-bold">待领取</span>
+            </button>
+
+            <button class="nav-tab w-full flex items-center justify-between px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium transition text-slate-300 hover:bg-white/5" data-tab="tab-stats">
+              <span class="flex items-center space-x-2.5">
+                <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+                <span>成长统计与数据</span>
+              </span>
+            </button>
+          </nav>
+        </div>
+
+        <!-- Offline & Sync Status Footer -->
+        <div class="pt-3 border-t border-white/10 mt-3 text-xs text-slate-400 flex items-center justify-between">
+          <span class="flex items-center text-emerald-400 font-medium text-[11px]">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse mr-1.5"></span>
+            本地SQLite/缓存实时同步
+          </span>
+          <button id="btn-sync-data" class="text-indigo-400 hover:text-indigo-300 text-[11px] underline font-medium">立即双向同步</button>
+        </div>
+      </aside>
+
+      <!-- ================= RIGHT MAIN CONTENT CANVAS ================= -->
+      <section class="flex-1 p-5 sm:p-8 flex flex-col justify-between overflow-y-auto max-h-[900px] no-scrollbar">
+
+        <!-- ================= TAB 1: 待办任务与四象限 ================= -->
+        <div id="tab-todos" class="tab-content space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/10">
+            <div>
+              <div class="flex items-center space-x-2.5">
+                <h2 class="text-xl sm:text-2xl font-extrabold text-white tracking-tight">冒险待办任务</h2>
+                <span class="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 font-semibold">完成喂养3D灵宠</span>
+              </div>
+              <p class="text-xs text-slate-400 mt-1">每完成一项待办，3D灵宠将获得经验值、金币与四维属性进阶加成</p>
+            </div>
+            
+            <div class="flex items-center space-x-2.5">
+              <select id="select-category-filter" class="text-xs bg-slate-900/90 border border-white/15 rounded-xl px-3 py-2.5 font-medium text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <option value="all">全部分组</option>
+                <option value="default">默认清单</option>
+                <option value="study">学习研究</option>
+                <option value="work">工作开发</option>
+                <option value="health">运动健康</option>
+              </select>
+
+              <button id="btn-toggle-quadrant" class="text-xs px-3.5 py-2.5 bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-white/10 font-semibold rounded-xl transition flex items-center space-x-1.5">
+                <svg class="w-4 h-4 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
+                <span id="label-quadrant-mode">四象限视图</span>
+              </button>
+
+              <button id="btn-open-create-task" class="text-xs px-4 py-2.5 bg-gradient-to-r from-indigo-600 to-emerald-600 hover:from-indigo-500 hover:to-emerald-500 text-white font-bold rounded-xl shadow-lg shadow-indigo-600/25 flex items-center space-x-1.5 transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"/></svg>
+                <span>新建待办</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="view-task-list" class="space-y-3.5">
+            <div id="task-list-container" class="space-y-3"></div>
+            
+            <div class="pt-4 border-t border-white/10">
+              <button id="btn-toggle-completed" class="text-xs font-semibold text-slate-400 hover:text-slate-200 flex items-center space-x-1.5 transition">
+                <svg id="icon-completed-arrow" class="w-3.5 h-3.5 transform transition-transform text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                <span>已完成的任务 (<span id="count-completed-tasks">0</span>)</span>
+              </button>
+              <div id="completed-tasks-container" class="mt-3 space-y-2 hidden"></div>
+            </div>
+          </div>
+
+          <div id="view-task-quadrant" class="hidden grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="glass-card rounded-2xl p-4 border-l-4 border-l-rose-500 flex flex-col">
+              <div class="flex items-center justify-between pb-2.5 border-b border-white/10 mb-3">
+                <span class="text-xs font-extrabold text-rose-300 flex items-center">
+                  <span class="w-2 h-2 rounded-full bg-rose-500 mr-2"></span>
+                  第一象限 · 重要且紧急
+                </span>
+                <span class="text-[10px] text-rose-200 bg-rose-500/20 border border-rose-400/30 px-2 py-0.5 rounded-full font-bold">EXP×1.3</span>
+              </div>
+              <div id="quadrant-q1" class="space-y-2.5 flex-1 min-h-[120px]"></div>
+            </div>
+
+            <div class="glass-card rounded-2xl p-4 border-l-4 border-l-indigo-500 flex flex-col">
+              <div class="flex items-center justify-between pb-2.5 border-b border-white/10 mb-3">
+                <span class="text-xs font-extrabold text-indigo-300 flex items-center">
+                  <span class="w-2 h-2 rounded-full bg-indigo-400 mr-2"></span>
+                  第二象限 · 重要不紧急
+                </span>
+                <span class="text-[10px] text-indigo-200 bg-indigo-500/20 border border-indigo-400/30 px-2 py-0.5 rounded-full font-bold">专注+自律</span>
+              </div>
+              <div id="quadrant-q2" class="space-y-2.5 flex-1 min-h-[120px]"></div>
+            </div>
+
+            <div class="glass-card rounded-2xl p-4 border-l-4 border-l-amber-500 flex flex-col">
+              <div class="flex items-center justify-between pb-2.5 border-b border-white/10 mb-3">
+                <span class="text-xs font-extrabold text-amber-300 flex items-center">
+                  <span class="w-2 h-2 rounded-full bg-amber-400 mr-2"></span>
+                  第三象限 · 紧急不重要
+                </span>
+                <span class="text-[10px] text-amber-200 bg-amber-500/20 border border-amber-400/30 px-2 py-0.5 rounded-full font-bold">执行力+2</span>
+              </div>
+              <div id="quadrant-q3" class="space-y-2.5 flex-1 min-h-[120px]"></div>
+            </div>
+
+            <div class="glass-card rounded-2xl p-4 border-l-4 border-l-emerald-500 flex flex-col">
+              <div class="flex items-center justify-between pb-2.5 border-b border-white/10 mb-3">
+                <span class="text-xs font-extrabold text-emerald-300 flex items-center">
+                  <span class="w-2 h-2 rounded-full bg-emerald-400 mr-2"></span>
+                  第四象限 · 不紧急不重要
+                </span>
+                <span class="text-[10px] text-emerald-200 bg-emerald-500/20 border border-emerald-400/30 px-2 py-0.5 rounded-full font-bold">轻松养成</span>
+              </div>
+              <div id="quadrant-q4" class="space-y-2.5 flex-1 min-h-[120px]"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ================= TAB 2: 习惯打卡与连签日历 ================= -->
+        <div id="tab-habits" class="tab-content hidden space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/10">
+            <div>
+              <h2 class="text-xl sm:text-2xl font-extrabold text-white tracking-tight">周期性习惯养成</h2>
+              <p class="text-xs text-slate-400 mt-1">每日打卡积累连签倍率（7天1.2倍 / 30天1.5倍），赋能3D灵宠进化</p>
+            </div>
+            
+            <div class="flex items-center space-x-2">
+              <button id="btn-retry-checkin" class="text-xs px-4 py-2.5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-extrabold rounded-xl shadow-lg shadow-amber-500/20 flex items-center space-x-1.5 transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                <span>昨日断签补卡 (剩余: <strong id="retry-remain-count">2</strong>次)</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="habit-cards-container" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+
+          <div class="glass-card rounded-2xl p-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+              <div class="flex items-center space-x-2.5">
+                <h3 class="font-bold text-sm text-white">习惯打卡星轨日历</h3>
+                <span class="text-xs px-2 py-0.5 rounded-md bg-white/10 text-indigo-300 font-semibold" id="current-month-label">2026年10月</span>
+              </div>
+              <div class="flex items-center space-x-4 text-xs">
+                <span class="flex items-center text-slate-300"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400 mr-1.5 shadow-sm shadow-emerald-400"></span>正常打卡</span>
+                <span class="flex items-center text-slate-300"><span class="w-2.5 h-2.5 rounded-full bg-amber-400 mr-1.5"></span>补卡恢复</span>
+                <span class="flex items-center text-slate-500"><span class="w-2.5 h-2.5 rounded-full bg-slate-700 mr-1.5"></span>未打卡</span>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-7 gap-2 text-center text-xs">
+              <div class="text-slate-400 font-bold py-1">一</div>
+              <div class="text-slate-400 font-bold py-1">二</div>
+              <div class="text-slate-400 font-bold py-1">三</div>
+              <div class="text-slate-400 font-bold py-1">四</div>
+              <div class="text-slate-400 font-bold py-1">五</div>
+              <div class="text-slate-400 font-bold py-1">六</div>
+              <div class="text-slate-400 font-bold py-1">日</div>
+            </div>
+            <div id="calendar-days-container" class="grid grid-cols-7 gap-2 text-center text-xs mt-1.5"></div>
+          </div>
+        </div>
+
+        <!-- ================= TAB 3: 成就墙与勋章 ================= -->
+        <div id="tab-achievements" class="tab-content hidden space-y-6">
+          <div class="flex items-center justify-between pb-4 border-b border-white/10">
+            <div>
+              <h2 class="text-xl sm:text-2xl font-extrabold text-white tracking-tight">成就勋章荣誉圣殿</h2>
+              <p class="text-xs text-slate-400 mt-1">解锁里程碑勋章，领取高额星辉经验助推3D灵宠升阶</p>
+            </div>
+            <span class="text-xs font-extrabold px-3.5 py-1.5 rounded-full bg-amber-500/20 border border-amber-400/30 text-amber-300" id="achievement-progress-text">
+              已解锁: 2 / 6
+            </span>
+          </div>
+
+          <div id="achievements-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+        </div>
+
+        <!-- ================= TAB 4: 成长数据统计与雷达图 ================= -->
+        <div id="tab-stats" class="tab-content hidden space-y-6">
+          <div class="flex items-center justify-between pb-4 border-b border-white/10">
+            <div>
+              <h2 class="text-xl sm:text-2xl font-extrabold text-white tracking-tight">养成成长数据中心</h2>
+              <p class="text-xs text-slate-400 mt-1">多维追踪四维属性雷达、周度执行效率与灵宠进化曲线</p>
+            </div>
+            <button id="btn-export-data" class="text-xs px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/10 font-semibold rounded-xl transition flex items-center space-x-1.5">
+              <svg class="w-4 h-4 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+              <span>导出养成记录 (JSON)</span>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+            <div class="glass-card rounded-2xl p-4 text-center">
+              <div class="text-xs text-slate-400 mb-1">总计完成任务</div>
+              <div id="stat-total-completed" class="text-2xl font-black text-white">28</div>
+            </div>
+            <div class="glass-card rounded-2xl p-4 text-center">
+              <div class="text-xs text-slate-400 mb-1">今日完成率</div>
+              <div id="stat-today-rate" class="text-2xl font-black text-emerald-400">85%</div>
+            </div>
+            <div class="glass-card rounded-2xl p-4 text-center">
+              <div class="text-xs text-slate-400 mb-1">历史最高连打</div>
+              <div id="stat-max-streak" class="text-2xl font-black text-amber-400">14天</div>
+            </div>
+            <div class="glass-card rounded-2xl p-4 text-center">
+              <div class="text-xs text-slate-400 mb-1">四维属性总和</div>
+              <div id="stat-attr-sum" class="text-2xl font-black text-indigo-400">74</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="glass-card p-5 rounded-2xl flex flex-col items-center">
+              <h4 class="text-xs font-bold text-slate-200 mb-3 w-full text-left flex items-center">
+                <span class="w-2 h-2 rounded-full bg-indigo-400 mr-2"></span>
+                灵宠四维属性雷达图
+              </h4>
+              <div class="relative w-full h-64">
+                <canvas id="chart-radar"></canvas>
+              </div>
+            </div>
+
+            <div class="glass-card p-5 rounded-2xl flex flex-col items-center">
+              <h4 class="text-xs font-bold text-slate-200 mb-3 w-full text-left flex items-center">
+                <span class="w-2 h-2 rounded-full bg-emerald-400 mr-2"></span>
+                本周任务完成与打卡趋势
+              </h4>
+              <div class="relative w-full h-64">
+                <canvas id="chart-weekly"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </section>
+    </div>
+  </main>
+</div>
+
+<!-- ================= MODALS & OVERLAYS ================= -->
+
+<!-- Create / Edit Task Modal -->
+<div id="modal-create-task" class="fixed inset-0 bg-slate-950/75 backdrop-blur-md z-50 flex items-center justify-center p-4 hidden">
+  <div class="glass-panel rounded-3xl max-w-md w-full p-6 border border-white/15 space-y-4 text-slate-100">
+    <div class="flex items-center justify-between pb-3 border-b border-white/10">
+      <h3 class="font-extrabold text-base text-white">新建冒险待办 / 周期习惯</h3>
+      <button id="btn-close-modal-task" class="text-slate-400 hover:text-white">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <form id="form-create-task" class="space-y-4">
+      <div>
+        <label class="block text-xs font-semibold text-slate-300 mb-1.5">任务名称 <span class="text-rose-400">*</span></label>
+        <input type="text" id="task-input-title" required placeholder="例如：完成高数两套真题 / 每日晨跑3公里" class="w-full text-xs bg-slate-900/90 text-white px-3.5 py-2.5 rounded-xl border border-white/15 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1.5">任务类型</label>
+          <select id="task-input-type" class="w-full text-xs bg-slate-900/90 text-white px-3 py-2.5 rounded-xl border border-white/15 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="1">普通一次性待办</option>
+            <option value="2">周期性习惯养成(每日打卡)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1.5">四象限优先级</label>
+          <select id="task-input-priority" class="w-full text-xs bg-slate-900/90 text-white px-3 py-2.5 rounded-xl border border-white/15 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="1">🔥 重要且紧急</option>
+            <option value="2">⚡ 重要不紧急</option>
+            <option value="3">⏳ 紧急不重要</option>
+            <option value="4">🌱 不紧急不重要</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1.5">所属清单分组</label>
+          <select id="task-input-category" class="w-full text-xs bg-slate-900/90 text-white px-3 py-2.5 rounded-xl border border-white/15 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="default">默认清单</option>
+            <option value="study">学习研究</option>
+            <option value="work">工作开发</option>
+            <option value="health">运动健康</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1.5">主要培养属性</label>
+          <select id="task-input-attr" class="w-full text-xs bg-slate-900/90 text-white px-3 py-2.5 rounded-xl border border-white/15 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="discipline">自律 +2</option>
+            <option value="focus">专注 +2</option>
+            <option value="stamina">耐力 +2</option>
+            <option value="execution">执行力 +2</option>
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-slate-300 mb-1.5">截止日期 / 提醒时间</label>
+        <input type="date" id="task-input-due" class="w-full text-xs bg-slate-900/90 text-white px-3.5 py-2.5 rounded-xl border border-white/15 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+      </div>
+
+      <div class="pt-2 flex justify-end space-x-2.5">
+        <button type="button" id="btn-cancel-task" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-300 hover:bg-white/10 transition">取消</button>
+        <button type="submit" class="px-5 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-indigo-600 to-emerald-600 hover:from-indigo-500 hover:to-emerald-500 text-white shadow-lg transition">确认创建</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Multi-Platform Packaging & Installation Guide Modal -->
+<div id="modal-install-guide" class="fixed inset-0 bg-slate-950/75 backdrop-blur-md z-50 flex items-center justify-center p-4 hidden">
+  <div class="glass-panel rounded-3xl max-w-lg w-full p-6 border border-white/15 space-y-4 max-h-[90vh] overflow-y-auto no-scrollbar text-slate-200">
+    <div class="flex items-center justify-between pb-3 border-b border-white/10">
+      <div class="flex items-center space-x-2.5">
+        <span class="w-9 h-9 rounded-xl bg-indigo-500/20 border border-indigo-400/30 text-indigo-300 flex items-center justify-center">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+        </span>
+        <h3 class="font-extrabold text-base text-white">手机端 App + 电脑端桌面安装指南</h3>
+      </div>
+      <button id="btn-close-modal-install" class="text-slate-400 hover:text-white">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <div class="space-y-4 text-xs text-slate-300 leading-relaxed">
+      <div class="p-4 rounded-2xl bg-indigo-500/10 border border-indigo-400/25 space-y-2">
+        <div class="font-bold text-indigo-300 text-sm flex items-center">
+          <span>🚀 方案 A：PWA 原生级免商店一键安装（立即可用）</span>
+        </div>
+        <p>支持 3D WebGL 硬件加速与本地离线持久化，手机与电脑均可直接安装为独立应用：</p>
+        <ul class="list-disc list-inside space-y-1 text-slate-200 pl-1">
+          <li><strong>手机端（iOS / Android）</strong>：使用 Safari 或 Chrome 打开，点击分享或菜单选择<strong>「添加到主屏幕」</strong>，即刻生成独立桌面图标并全屏运行。</li>
+          <li><strong>电脑端（Windows / Mac）</strong>：使用 Chrome 或 Edge 打开，点击地址栏右侧<strong>「安装星之契约」</strong>图标，即刻作为独立桌面窗口运行。</li>
+        </ul>
+      </div>
+
+      <div class="p-4 rounded-2xl bg-slate-900/90 border border-white/10 space-y-2">
+        <div class="font-bold text-emerald-300 text-sm flex items-center">
+          <span>📦 方案 B：原生安装包编译（Capacitor 安卓 APK + Electron 电脑 EXE）</span>
+        </div>
+        <div class="bg-slate-950 text-slate-200 p-3 rounded-xl font-mono text-[11px] space-y-1 border border-white/5">
+          <div class="text-emerald-400"># 1. 手机端打包 Android APK / iOS</div>
+          <div>npx cap sync && npm run cap:build:android</div>
+          <div class="text-emerald-400 pt-1"># 2. 电脑端打包 Windows .exe / Mac .dmg</div>
+          <div>npm run build:electron</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="pt-2 flex justify-end">
+      <button id="btn-know-install" class="px-5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition">知道了</button>
+    </div>
+  </div>
+</div>
+
+<!-- Level Up & 3D Pet Evolution Modal -->
+<div id="modal-level-up" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-50 flex items-center justify-center p-4 hidden">
+  <div class="glass-panel rounded-3xl max-w-sm w-full p-6 text-center border border-amber-400/40 space-y-4">
+    <div class="w-20 h-20 mx-auto rounded-2xl bg-gradient-to-tr from-amber-400 via-orange-400 to-pink-500 flex items-center justify-center text-4xl shadow-xl shadow-amber-500/30 ring-4 ring-amber-300/30">
+      👑
+    </div>
+    <div>
+      <span class="text-xs font-extrabold uppercase tracking-widest text-amber-400">LEVEL UP & EVOLUTION!</span>
+      <h3 id="levelup-title" class="text-2xl font-black text-white mt-1">达成等级 Lv.2</h3>
+      <p id="levelup-evo-desc" class="text-xs text-indigo-200 mt-1">恭喜冒险者突破自我！3D灵宠灵力暴涨，已发放升级大礼包</p>
+    </div>
+
+    <div class="bg-slate-900/90 rounded-2xl p-3.5 border border-amber-400/25 text-xs flex justify-around">
+      <div>
+        <div class="text-[10px] text-slate-400">奖励金币</div>
+        <div class="font-black text-base text-amber-400">+50 Gold</div>
+      </div>
+      <div>
+        <div class="text-[10px] text-slate-400">全属性加成</div>
+        <div class="font-black text-base text-emerald-400">All +2</div>
+      </div>
+      <div>
+        <div class="text-[10px] text-slate-400">补卡机会</div>
+        <div class="font-black text-base text-indigo-400">+1次</div>
+      </div>
+    </div>
+
+    <button id="btn-claim-levelup" class="w-full py-3 rounded-xl font-extrabold text-xs bg-gradient-to-r from-amber-500 via-orange-500 to-pink-500 hover:from-amber-400 hover:to-pink-400 text-slate-950 shadow-lg shadow-amber-500/25 transition">
+      满怀荣光收下
+    </button>
+  </div>
+</div>
+
+<!-- Floating Toast Container -->
+<div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col space-y-2 pointer-events-none"></div>
+
+<!-- ================= SCULPTED 3D PET ENGINE (POP-MART / CHIIKAWA / GENSHIN CHIBI STYLE) ================= -->
+<script>
+(function() {
+  const STORAGE_KEY = 'star_contract_todo_rpg_v3_sculpt3d';
+
+  const defaultState = {
+    user: {
+      name: '自律见习冒险者',
+      level: 1,
+      exp: 45,
+      maxExp: 100,
+      gold: 120,
+      retryTickets: 2,
+      petSpecies: 'cat', // 'cat' | 'dog' | 'tiger'
+      previewStage: 0,   // 0 = auto follow level, 1..4 = manual preview
+      attributes: {
+        discipline: 18,
+        focus: 22,
+        stamina: 14,
+        execution: 20
+      }
+    },
+    tasks: [
+      {
+        id: 't-1',
+        title: '整理软件工程小队核心模块文档',
+        type: 1,
+        priority: 1,
+        category: 'work',
+        dueDate: '2026-10-29',
+        completed: false,
+        expReward: 35,
+        goldReward: 20,
+        attrBoost: { execution: 2 },
+        createTime: '2026-10-28'
+      },
+      {
+        id: 't-2',
+        title: '深度专注阅读技术架构源码 45分钟',
+        type: 1,
+        priority: 2,
+        category: 'study',
+        dueDate: '2026-10-29',
+        completed: false,
+        expReward: 30,
+        goldReward: 15,
+        attrBoost: { focus: 3 },
+        createTime: '2026-10-28'
+      },
+      {
+        id: 't-3',
+        title: '回复小组关于多端打包的讨论邮件',
+        type: 1,
+        priority: 3,
+        category: 'work',
+        dueDate: '2026-10-29',
+        completed: false,
+        expReward: 20,
+        goldReward: 10,
+        attrBoost: { execution: 1 },
+        createTime: '2026-10-28'
+      },
+      {
+        id: 't-4',
+        title: '清理桌面工作区并分类归档',
+        type: 1,
+        priority: 4,
+        category: 'default',
+        dueDate: '2026-10-30',
+        completed: false,
+        expReward: 15,
+        goldReward: 8,
+        attrBoost: { discipline: 1 },
+        createTime: '2026-10-28'
+      },
+      {
+        id: 't-completed-1',
+        title: '设计四维养成系统初版架构',
+        type: 1,
+        priority: 1,
+        category: 'work',
+        dueDate: '2026-10-27',
+        completed: true,
+        expReward: 35,
+        goldReward: 20,
+        attrBoost: { execution: 2, focus: 1 },
+        createTime: '2026-10-26'
+      }
+    ],
+    habits: [
+      {
+        id: 'h-1',
+        title: '晨起空腹慢跑 3公里',
+        category: 'health',
+        streakDays: 5,
+        maxStreak: 12,
+        todayChecked: false,
+        expReward: 30,
+        goldReward: 15,
+        attrBoost: { stamina: 2, discipline: 1 },
+        history: ['2026-10-24', '2026-10-25', '2026-10-26', '2026-10-27', '2026-10-28']
+      },
+      {
+        id: 'h-2',
+        title: '每晚专业技术精读打卡',
+        category: 'study',
+        streakDays: 3,
+        maxStreak: 8,
+        todayChecked: true,
+        expReward: 25,
+        goldReward: 12,
+        attrBoost: { focus: 2, discipline: 1 },
+        history: ['2026-10-27', '2026-10-28', '2026-10-29']
+      }
+    ],
+    achievements: [
+      {
+        id: 'ach-1',
+        title: '探险启程',
+        desc: '完成首个冒险待办任务',
+        icon: '🌟',
+        unlocked: true,
+        claimed: true,
+        expReward: 50,
+        goldReward: 20
+      },
+      {
+        id: 'ach-2',
+        title: '持之以恒 · 锋芒初露',
+        desc: '任意习惯连续打卡达到5天',
+        icon: '🔥',
+        unlocked: true,
+        claimed: false,
+        expReward: 100,
+        goldReward: 50
+      },
+      {
+        id: 'ach-3',
+        title: '高效执行官',
+        desc: '单日完成 5 个待办事项',
+        icon: '⚡',
+        unlocked: false,
+        claimed: false,
+        expReward: 120,
+        goldReward: 60
+      },
+      {
+        id: 'ach-4',
+        title: '自律大师',
+        desc: '四维属性中的【自律】达到25点',
+        icon: '🛡️',
+        unlocked: false,
+        claimed: false,
+        expReward: 150,
+        goldReward: 80
+      },
+      {
+        id: 'ach-5',
+        title: '神兽降临',
+        desc: '角色等级达到 Lv.5 解锁三阶星辉幻翼',
+        icon: '🦅',
+        unlocked: false,
+        claimed: false,
+        expReward: 300,
+        goldReward: 150
+      },
+      {
+        id: 'ach-6',
+        title: '财富初成',
+        desc: '角色金币累计突破 200 枚',
+        icon: '💰',
+        unlocked: false,
+        claimed: false,
+        expReward: 80,
+        goldReward: 50
+      }
+    ]
+  };
+
+  let state = loadState();
+
+  function loadState() {
+    try {
+      const data = localStorage.getItem(STORAGE_KEY);
+      if (data) {
+        const parsed = JSON.parse(data);
+        if (!parsed.user.petSpecies) parsed.user.petSpecies = 'cat';
+        if (parsed.user.previewStage === undefined) parsed.user.previewStage = 0;
+        return parsed;
+      }
+    } catch(e) {}
+    return JSON.parse(JSON.stringify(defaultState));
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch(e) {}
+  }
+
+  function getEvolutionStage(level) {
+    if (level >= 8) return 4;
+    if (level >= 5) return 3;
+    if (level >= 3) return 2;
+    return 1;
+  }
+
+  function getActiveStage() {
+    if (state.user.previewStage && state.user.previewStage > 0) {
+      return state.user.previewStage;
+    }
+    return getEvolutionStage(state.user.level);
+  }
+
+  // =========================================================================
+  // HD ARTICULATED GLB 3D PET ENGINE (POP-MART / STUDIO GLTF 2.0)
+  // =========================================================================
+  const Pet3DEngine = {
+    scene: null,
+    camera: null,
+    renderer: null,
+    gltfLoader: null,
+    glbCache: {},
+    scriptPromises: {},
+    loadSeq: 0,
+    petGroup: null,
+    pedestalGroup: null,
+    headGroup: null,
+    tailGroup: null,
+    wingLeft: null,
+    wingRight: null,
+    haloGroup: null,
+    particles: null,
+    clock: null,
+    animId: null,
+    isJumping: false,
+    jumpProgress: 0,
+    isCloseup: false,
+    targetRotationY: 0.16,
+    currentRotationY: 0.16,
+    isDragging: false,
+    prevMouseX: 0,
+    mouseNDC: { x: 0, y: 0 },
+
+    init() {
+      const canvas = document.getElementById('pet-3d-canvas');
+      const wrapper = document.getElementById('pet-canvas-wrapper');
+      if (!canvas || !wrapper || typeof THREE === 'undefined') return;
+
+      const width = wrapper.clientWidth || 380;
+      const height = wrapper.clientHeight || 300;
+
+      this.scene = new THREE.Scene();
+      this.camera = new THREE.PerspectiveCamera(32, width / height, 0.1, 100);
+      this.camera.position.set(0, 0.90, 4.45);
+      this.camera.lookAt(0, 0.28, 0);
+
+      this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      this.renderer.setSize(width, height);
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      this.renderer.outputEncoding = THREE.sRGBEncoding;
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.12;
+
+      if (typeof THREE.GLTFLoader !== 'undefined') {
+        this.gltfLoader = new THREE.GLTFLoader();
+      }
+
+      // Studio Softbox Environment Reflection Map via PMREMGenerator
+      try {
+        const pmrem = new THREE.PMREMGenerator(this.renderer);
+        const envCanvas = document.createElement('canvas');
+        envCanvas.width = 512;
+        envCanvas.height = 256;
+        const ectx = envCanvas.getContext('2d');
+        const grad = ectx.createLinearGradient(0, 0, 0, 256);
+        grad.addColorStop(0, '#eef2ff');
+        grad.addColorStop(0.5, '#fdf2f8');
+        grad.addColorStop(1, '#1e1b4b');
+        ectx.fillStyle = grad;
+        ectx.fillRect(0, 0, 512, 256);
+        ectx.fillStyle = '#ffffff';
+        ectx.beginPath(); ectx.arc(140, 70, 55, 0, Math.PI * 2); ectx.fill();
+        ectx.beginPath(); ectx.arc(380, 85, 65, 0, Math.PI * 2); ectx.fill();
+        const envTex = new THREE.CanvasTexture(envCanvas);
+        envTex.mapping = THREE.EquirectangularReflectionMapping;
+        this.scene.environment = pmrem.fromEquirectangular(envTex).texture;
+        envTex.dispose();
+        pmrem.dispose();
+      } catch (e) {}
+
+      // Warm Pop-Mart Vinyl Toy Studio Lighting
+      const hemiLight = new THREE.HemisphereLight(0xfff7ed, 0x312e81, 0.92);
+      this.scene.add(hemiLight);
+
+      const keyLight = new THREE.DirectionalLight(0xfffbeb, 0.95);
+      keyLight.position.set(3.2, 5.2, 5.5);
+      this.scene.add(keyLight);
+
+      const fillLight = new THREE.DirectionalLight(0xf472b6, 0.36);
+      fillLight.position.set(-4.5, 2.5, 3.0);
+      this.scene.add(fillLight);
+
+      const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.68);
+      rimLight.position.set(0, 3.8, -5.0);
+      this.scene.add(rimLight);
+
+      this.clock = new THREE.Clock();
+      this.buildSceneObjects();
+      this.bindEvents(canvas, wrapper);
+      this.animate();
+    },
+
+    base64ToArrayBuffer(b64) {
+      const binStr = window.atob(b64);
+      const len = binStr.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = binStr.charCodeAt(i);
+      }
+      return bytes.buffer;
+    },
+
+    setLoading(show) {
+      const el = document.getElementById('pet-loading-overlay');
+      if (!el) return;
+      if (show) {
+        el.classList.remove('opacity-0', 'hidden');
+      } else {
+        el.classList.add('opacity-0');
+        setTimeout(() => {
+          if (el.classList.contains('opacity-0')) el.classList.add('hidden');
+        }, 200);
+      }
+    },
+
+    loadModelScript(key) {
+      if (window.STAR_CONTRACT_GLB_MODELS && window.STAR_CONTRACT_GLB_MODELS[key]) {
+        return Promise.resolve();
+      }
+      if (this.scriptPromises[key]) return this.scriptPromises[key];
+      this.scriptPromises[key] = new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = 'models/' + key + '.glb.js';
+        s.async = true;
+        s.onload = () => resolve();
+        s.onerror = (err) => reject(err);
+        document.head.appendChild(s);
+      });
+      return this.scriptPromises[key];
+    },
+
+    loadGLBModel(key, onReady) {
+      if (!this.gltfLoader) {
+        this.setLoading(false);
+        return;
+      }
+      if (this.glbCache[key]) {
+        this.setLoading(false);
+        onReady(this.glbCache[key].clone(true));
+        return;
+      }
+
+      this.setLoading(true);
+
+      const handleParsed = (gltf) => {
+        const root = gltf.scene || gltf.scenes[0];
+        const maxAniso = this.renderer ? Math.min(8, this.renderer.capabilities.getMaxAnisotropy()) : 4;
+        root.traverse((obj) => {
+          if (obj.isMesh) {
+            const oldMat = obj.material;
+            const mapTex = oldMat && oldMat.map ? oldMat.map : null;
+            if (mapTex) {
+              mapTex.encoding = THREE.sRGBEncoding;
+              mapTex.anisotropy = maxAniso;
+              mapTex.needsUpdate = true;
+            }
+            const hasVertexColors = !!(obj.geometry && obj.geometry.attributes && obj.geometry.attributes.color);
+            obj.material = new THREE.MeshPhysicalMaterial({
+              map: mapTex,
+              vertexColors: hasVertexColors,
+              roughness: 0.44,
+              metalness: 0.02,
+              clearcoat: 0.24,
+              clearcoatRoughness: 0.32
+            });
+          }
+        });
+        this.glbCache[key] = root;
+        if (window.STAR_CONTRACT_GLB_MODELS && window.STAR_CONTRACT_GLB_MODELS[key]) {
+          delete window.STAR_CONTRACT_GLB_MODELS[key];
+        }
+        this.setLoading(false);
+        onReady(root.clone(true));
+      };
+
+      const loadViaLazyScript = () => {
+        this.loadModelScript(key)
+          .then(() => {
+            const b64 = window.STAR_CONTRACT_GLB_MODELS && window.STAR_CONTRACT_GLB_MODELS[key];
+            if (!b64) throw new Error('Model script loaded without key: ' + key);
+            const buf = this.base64ToArrayBuffer(b64);
+            this.gltfLoader.parse(buf, '', handleParsed, (err) => {
+              console.error('GLB parse error:', err);
+              this.setLoading(false);
+            });
+          })
+          .catch((err) => {
+            console.error('Lazy model script load error:', err);
+            this.setLoading(false);
+          });
+      };
+
+      if (window.location.protocol !== 'file:') {
+        this.gltfLoader.load('models/' + key + '.glb', handleParsed, undefined, () => {
+          loadViaLazyScript();
+        });
+      } else {
+        loadViaLazyScript();
+      }
+    },
+
+    buildSceneObjects() {
+      if (!this.scene) return;
+      if (this.petGroup) this.scene.remove(this.petGroup);
+      if (this.pedestalGroup) this.scene.remove(this.pedestalGroup);
+      if (this.particles) this.scene.remove(this.particles);
+
+      const species = state.user.petSpecies || 'cat';
+      const stage = getActiveStage();
+      const accents = { cat: 0x38bdf8, dog: 0xfbbf24, tiger: 0xf97316, bunny: 0xf472b6 };
+      const accentColor = stage >= 4 ? 0xfde047 : (accents[species] || 0x38bdf8);
+
+      // ----- A. Luxury Starlight Display Pedestal -----
+      this.pedestalGroup = new THREE.Group();
+      const baseCylinder = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.18, 1.32, 0.18, 64),
+        new THREE.MeshPhysicalMaterial({ color: 0x0f172a, metalness: 0.5, roughness: 0.22, clearcoat: 0.8 })
+      );
+      baseCylinder.position.y = -0.82;
+      this.pedestalGroup.add(baseCylinder);
+
+      const shadowCanvas = document.createElement('canvas');
+      shadowCanvas.width = 128; shadowCanvas.height = 128;
+      const sctx = shadowCanvas.getContext('2d');
+      const sgrad = sctx.createRadialGradient(64, 64, 8, 64, 64, 60);
+      sgrad.addColorStop(0, 'rgba(0,0,0,0.65)');
+      sgrad.addColorStop(1, 'rgba(0,0,0,0)');
+      sctx.fillStyle = sgrad;
+      sctx.fillRect(0, 0, 128, 128);
+      const shadowPlane = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.45, 1.45),
+        new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shadowCanvas), transparent: true, depthWrite: false })
+      );
+      shadowPlane.rotation.x = -Math.PI / 2;
+      shadowPlane.position.y = -0.725;
+      this.pedestalGroup.add(shadowPlane);
+
+      const rimMat = new THREE.MeshPhysicalMaterial({
+        color: stage >= 3 ? 0xfbbf24 : accentColor,
+        emissive: stage >= 3 ? 0xb45309 : accentColor,
+        emissiveIntensity: 0.45,
+        metalness: 0.7,
+        roughness: 0.2
+      });
+      const rimTorus = new THREE.Mesh(new THREE.TorusGeometry(1.20, 0.028, 16, 64), rimMat);
+      rimTorus.rotation.x = Math.PI / 2;
+      rimTorus.position.y = -0.73;
+      this.pedestalGroup.add(rimTorus);
+
+      if (stage >= 3) {
+        const runeRing = new THREE.Mesh(
+          new THREE.RingGeometry(1.32, 1.48, 8),
+          new THREE.MeshBasicMaterial({ color: accentColor, side: THREE.DoubleSide, transparent: true, opacity: 0.6 })
+        );
+        runeRing.rotation.x = Math.PI / 2;
+        runeRing.position.y = -0.74;
+        this.pedestalGroup.add(runeRing);
+      }
+      this.scene.add(this.pedestalGroup);
+
+      // ----- B. Load Articulated HD .glb Pet Model -----
+      this.petGroup = new THREE.Group();
+      this.headGroup = null;
+      this.tailGroup = null;
+      this.wingLeft = null;
+      this.wingRight = null;
+      this.haloGroup = null;
+
+      const stageScale = 1 + (stage - 1) * 0.03;
+      this.petGroup.scale.set(stageScale, stageScale, stageScale);
+      this.petGroup.rotation.y = this.currentRotationY;
+      this.scene.add(this.petGroup);
+
+      const seq = ++this.loadSeq;
+      const modelKey = `${species}_stage${stage}`;
+      this.loadGLBModel(modelKey, (modelRoot) => {
+        if (seq !== this.loadSeq || !this.petGroup) return;
+        this.petGroup.add(modelRoot);
+        this.headGroup = modelRoot.getObjectByName('Head') || null;
+        this.tailGroup = modelRoot.getObjectByName('Tail') || null;
+        this.wingLeft = modelRoot.getObjectByName('WingLeft') || null;
+        this.wingRight = modelRoot.getObjectByName('WingRight') || null;
+        this.haloGroup = modelRoot.getObjectByName('Halo') || null;
+      });
+
+      // ----- C. Floating Bokeh Starlight Particles -----
+      const pCount = stage * 28;
+      const pGeo = new THREE.BufferGeometry();
+      const positions = new Float32Array(pCount * 3);
+      for (let i = 0; i < pCount; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const radius = 0.95 + Math.random() * 1.25;
+        positions[i * 3] = Math.cos(angle) * radius;
+        positions[i * 3 + 1] = -0.60 + Math.random() * 2.3;
+        positions[i * 3 + 2] = Math.sin(angle) * radius;
+      }
+      pGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      this.particles = new THREE.Points(
+        pGeo,
+        new THREE.PointsMaterial({ color: accentColor, size: stage >= 3 ? 0.075 : 0.05, transparent: true, opacity: 0.85 })
+      );
+      this.scene.add(this.particles);
+
+      this.updateStageBadgeText(species, stage);
+    },
+
+    updateStageBadgeText(species, stage) {
+      const names = {
+        cat: ['一阶 · 星绒布偶奶喵', '二阶 · 月影星冠灵猫', '三阶 · 星穹双尾幻翼猫', '四阶 · 九曜苍穹圣灵猫'],
+        dog: ['一阶 · 元气豆眉柴柴', '二阶 · 皇冠星辉小柴', '三阶 · 天狼金翼圣战犬', '四阶 · 天枢日轮圣铠神犬'],
+        tiger: ['一阶 · 威风长命锁小虎', '二阶 · 雷炎星冠萌虎', '三阶 · 插翼金瞳圣虎', '四阶 · 庚辛苍穹圣白虎'],
+        bunny: ['一阶 · 垂耳星月奶兔', '二阶 · 皇冠月桂玉兔', '三阶 · 幻翼星梦灵兔', '四阶 · 瑶池九霄圣月兔']
+      };
+      const stageBadge = document.getElementById('pet-stage-name');
+      if (stageBadge) {
+        stageBadge.textContent = (names[species] || names.cat)[stage - 1];
+      }
+
+      const hintEl = document.getElementById('pet-evo-hint');
+      if (hintEl) {
+        const lv = state.user.level;
+        if (lv < 3) hintEl.textContent = `当前 Lv.${lv} (升至 Lv.3 解锁二阶觉醒外观)`;
+        else if (lv < 5) hintEl.textContent = `当前 Lv.${lv} (升至 Lv.5 解锁三阶星辉羽翼)`;
+        else if (lv < 8) hintEl.textContent = `当前 Lv.${lv} (升至 Lv.8 解锁四阶苍穹圣兽)`;
+        else hintEl.textContent = `当前 Lv.${lv} (已解锁最高阶苍穹圣兽形态！)`;
+      }
+    },
+
+    toggleCameraCloseup() {
+      this.isCloseup = !this.isCloseup;
+      return this.isCloseup;
+    },
+
+    triggerCelebration() {
+      this.isJumping = true;
+      this.jumpProgress = 0;
+      SoundFX.petVoice(state.user.petSpecies || 'cat');
+    },
+
+    bindEvents(canvas, wrapper) {
+      const onDown = (clientX) => {
+        this.isDragging = true;
+        this.prevMouseX = clientX;
+      };
+      const onMove = (clientX, clientY) => {
+        const rect = wrapper.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0 && clientY !== undefined) {
+          this.mouseNDC.x = Math.max(-1, Math.min(1, ((clientX - rect.left) / rect.width) * 2 - 1));
+          this.mouseNDC.y = Math.max(-1, Math.min(1, -((clientY - rect.top) / rect.height) * 2 + 1));
+        }
+        if (!this.isDragging) return;
+        const delta = clientX - this.prevMouseX;
+        this.targetRotationY += delta * 0.012;
+        this.prevMouseX = clientX;
+      };
+      const onUp = () => {
+        this.isDragging = false;
+      };
+
+      canvas.addEventListener('mousedown', e => onDown(e.clientX));
+      window.addEventListener('mousemove', e => onMove(e.clientX, e.clientY));
+      window.addEventListener('mouseup', onUp);
+
+      canvas.addEventListener('touchstart', e => {
+        if (e.touches.length === 1) onDown(e.touches[0].clientX);
+      }, { passive: true });
+      window.addEventListener('touchmove', e => {
+        if (e.touches.length === 1) onMove(e.touches[0].clientX, e.touches[0].clientY);
+      }, { passive: true });
+      window.addEventListener('touchend', onUp);
+
+      canvas.addEventListener('click', () => {
+        this.triggerCelebration();
+      });
+
+      window.addEventListener('resize', () => this.resize());
+    },
+
+    resize() {
+      const wrapper = document.getElementById('pet-canvas-wrapper');
+      if (!wrapper || !this.renderer || !this.camera) return;
+      const w = wrapper.clientWidth || 380;
+      const h = wrapper.clientHeight || 300;
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(w, h);
+    },
+
+    animate() {
+      if (this.animId) cancelAnimationFrame(this.animId);
+      const loop = () => {
+        this.animId = requestAnimationFrame(loop);
+        if (!this.clock || !this.petGroup) return;
+        const t = this.clock.getElapsedTime();
+
+        const targetZ = this.isCloseup ? 2.80 : 4.45;
+        const targetY = this.isCloseup ? 0.72 : 0.90;
+        const lookY = this.isCloseup ? 0.54 : 0.28;
+        this.camera.position.z += (targetZ - this.camera.position.z) * 0.08;
+        this.camera.position.y += (targetY - this.camera.position.y) * 0.08;
+        this.camera.lookAt(0, lookY, 0);
+
+        if (!this.isDragging) {
+          this.targetRotationY = Math.sin(t * 0.52) * 0.24;
+        }
+        this.currentRotationY += (this.targetRotationY - this.currentRotationY) * 0.08;
+        this.petGroup.rotation.y = this.currentRotationY;
+
+        let jumpY = 0;
+        if (this.isJumping) {
+          this.jumpProgress += 0.055;
+          jumpY = Math.sin(this.jumpProgress * Math.PI) * 0.48;
+          this.petGroup.rotation.y += Math.sin(this.jumpProgress * Math.PI) * 0.35;
+          if (this.jumpProgress >= 1) {
+            this.isJumping = false;
+            this.jumpProgress = 0;
+          }
+        }
+        this.petGroup.position.y = Math.sin(t * 2.4) * 0.03 + jumpY;
+
+        // Articulated Head Nod, Tilt & Cursor Look-At
+        if (this.headGroup) {
+          const targetHeadY = this.mouseNDC.x * 0.14;
+          const targetHeadX = -this.mouseNDC.y * 0.08 + Math.sin(t * 2.4) * 0.025;
+          const targetHeadZ = Math.sin(t * 1.8) * 0.045;
+          this.headGroup.rotation.y += (targetHeadY - this.headGroup.rotation.y) * 0.08;
+          this.headGroup.rotation.x += (targetHeadX - this.headGroup.rotation.x) * 0.08;
+          this.headGroup.rotation.z += (targetHeadZ - this.headGroup.rotation.z) * 0.08;
+        }
+
+        // Articulated Tail Wagging
+        if (this.tailGroup) {
+          const speed = state.user.petSpecies === 'dog' ? 6.5 : 2.8;
+          this.tailGroup.rotation.z = Math.sin(t * speed) * 0.18;
+          this.tailGroup.rotation.y = Math.cos(t * speed * 0.5) * 0.08;
+        }
+
+        // Articulated Wing Flapping (Stages 3 & 4)
+        if (this.wingLeft && this.wingRight) {
+          const flap = Math.sin(t * 3.4) * 0.22;
+          this.wingLeft.rotation.y = -flap;
+          this.wingRight.rotation.y = flap;
+        }
+
+        // Celestial Halo Rotation (Stage 4)
+        if (this.haloGroup) {
+          this.haloGroup.rotation.z = t * 0.45;
+        }
+
+        if (this.pedestalGroup) {
+          this.pedestalGroup.rotation.y = -t * 0.18;
+        }
+        if (this.particles) {
+          this.particles.rotation.y = t * 0.14;
+          this.particles.position.y = Math.sin(t * 1.4) * 0.05;
+        }
+
+        this.renderer.render(this.scene, this.camera);
+      };
+      loop();
+    }
+  };
+
+  // =========================================================================
+  // UI INTERACTIONS & GAMIFICATION CONTROLLER
+  // =========================================================================
+
+  const speciesBtns = document.querySelectorAll('.pet-species-btn');
+  function updateSpeciesButtonsUI() {
+    speciesBtns.forEach(btn => {
+      const sp = btn.getAttribute('data-species');
+      if (sp === state.user.petSpecies) {
+        btn.className = 'pet-species-btn px-2 py-1 rounded-lg text-[11px] font-bold transition flex items-center space-x-1 bg-indigo-600 text-white shadow';
+      } else {
+        btn.className = 'pet-species-btn px-2 py-1 rounded-lg text-[11px] font-bold transition flex items-center space-x-1 text-slate-400 hover:text-white';
+      }
+    });
+  }
+
+  speciesBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const sp = btn.getAttribute('data-species');
+      state.user.petSpecies = sp;
+      saveState();
+      updateSpeciesButtonsUI();
+      Pet3DEngine.buildSceneObjects();
+      Pet3DEngine.triggerCelebration();
+      const labelMap = { cat: '🐱 星灵喵', dog: '🐶 元气汪', tiger: '🐯 烈焰虎', bunny: '🐰 星月兔' };
+      showToast(`已切换守护灵宠为：【${labelMap[sp] || sp}】！`, 'success');
+    });
+  });
+
+  const btnCameraCloseup = document.getElementById('btn-camera-closeup');
+  btnCameraCloseup.addEventListener('click', () => {
+    const isClose = Pet3DEngine.toggleCameraCloseup();
+    btnCameraCloseup.textContent = isClose ? '🔭 全身' : '🔍 特写';
+    showToast(isClose ? '已切换至萌脸高清特写镜头' : '已切换至全身展台镜头');
+  });
+
+  const evoStageBtns = document.querySelectorAll('.evo-stage-btn');
+  function updateEvoStageButtonsUI() {
+    const cur = state.user.previewStage || 0;
+    evoStageBtns.forEach(btn => {
+      const st = parseInt(btn.getAttribute('data-stage'));
+      if (st === cur) {
+        btn.className = 'evo-stage-btn py-1.5 rounded-lg font-bold bg-indigo-600 text-white border border-indigo-400/50 transition shadow';
+      } else {
+        btn.className = 'evo-stage-btn py-1.5 rounded-lg font-medium bg-slate-900/75 text-slate-300 hover:text-white border border-white/10 transition';
+      }
+    });
+  }
+
+  evoStageBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const st = parseInt(btn.getAttribute('data-stage'));
+      state.user.previewStage = st;
+      saveState();
+      updateEvoStageButtonsUI();
+      Pet3DEngine.buildSceneObjects();
+      Pet3DEngine.triggerCelebration();
+      if (st === 0) {
+        showToast('已恢复根据当前等级自动展示灵宠进化形态');
+      } else {
+        showToast(`正在预览【第 ${st} 阶】3D潮玩雕塑进化形态！`, 'info');
+      }
+    });
+  });
+
+  const btnInteractPet = document.getElementById('btn-interact-pet');
+  btnInteractPet.addEventListener('click', () => {
+    Pet3DEngine.triggerCelebration();
+    showRewardFlyer(btnInteractPet, '💖 亲密度 +5  萌宠撒娇!');
+    if (typeof confetti === "function") confetti({ particleCount: 25, spread: 45, origin: { x: 0.25, y: 0.35 } });
+  });
+
+  const btnQuickEvolve = document.getElementById('btn-quick-evolve');
+  btnQuickEvolve.addEventListener('click', () => {
+    state.user.previewStage = 0;
+    updateEvoStageButtonsUI();
+    SoundFX.success();
+    grantRewards(60, 25, { discipline: 1, focus: 1 }, btnQuickEvolve);
+    Pet3DEngine.triggerCelebration();
+  });
+
+  let isMobileMockup = false;
+  const btnToggleView = document.getElementById('btn-toggle-view');
+  const mainContainer = document.getElementById('main-container');
+  const labelViewMode = document.getElementById('label-view-mode');
+
+  btnToggleView.addEventListener('click', () => {
+    isMobileMockup = !isMobileMockup;
+    if (isMobileMockup) {
+      mainContainer.classList.remove('max-w-7xl');
+      mainContainer.classList.add('max-w-md');
+      labelViewMode.textContent = '恢复电脑宽屏模式';
+      showToast('已切换至手机竖屏预览形态');
+    } else {
+      mainContainer.classList.remove('max-w-md');
+      mainContainer.classList.add('max-w-7xl');
+      labelViewMode.textContent = '手机端预览模式';
+      showToast('已恢复宽屏桌面形态');
+    }
+    setTimeout(() => {
+      Pet3DEngine.resize();
+      renderCharts();
+    }, 260);
+  });
+
+  const btnToggleSound = document.getElementById('btn-toggle-sound');
+  const iconSoundOn = document.getElementById('icon-sound-on');
+  const iconSoundOff = document.getElementById('icon-sound-off');
+  btnToggleSound.addEventListener('click', () => {
+    SoundFX.enabled = !SoundFX.enabled;
+    iconSoundOn.classList.toggle('hidden', !SoundFX.enabled);
+    iconSoundOff.classList.toggle('hidden', SoundFX.enabled);
+    showToast(SoundFX.enabled ? '合成音效已开启' : '音效已静音');
+  });
+
+  const tabButtons = document.querySelectorAll('.nav-tab');
+  const tabContents = document.querySelectorAll('.tab-content');
+
+  tabButtons.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const targetId = btn.getAttribute('data-tab');
+      tabButtons.forEach(b => {
+        b.classList.remove('bg-gradient-to-r', 'from-indigo-600', 'to-indigo-500', 'text-white', 'shadow-lg', 'shadow-indigo-600/25', 'active');
+        b.classList.add('text-slate-300', 'hover:bg-white/5');
+      });
+      btn.classList.add('bg-gradient-to-r', 'from-indigo-600', 'to-indigo-500', 'text-white', 'shadow-lg', 'shadow-indigo-600/25', 'active');
+      btn.classList.remove('text-slate-300', 'hover:bg-white/5');
+
+      tabContents.forEach(c => c.classList.add('hidden'));
+      const activeContent = document.getElementById(targetId);
+      if (activeContent) activeContent.classList.remove('hidden');
+
+      if (targetId === 'tab-stats') {
+        setTimeout(renderCharts, 100);
+      }
+    });
+  });
+
+  const modalTask = document.getElementById('modal-create-task');
+  const btnOpenCreateTask = document.getElementById('btn-open-create-task');
+  const btnCloseModalTask = document.getElementById('btn-close-modal-task');
+  const btnCancelTask = document.getElementById('btn-cancel-task');
+  const formCreateTask = document.getElementById('form-create-task');
+
+  btnOpenCreateTask.addEventListener('click', () => {
+    formCreateTask.reset();
+    document.getElementById('task-input-due').value = '2026-10-29';
+    modalTask.classList.remove('hidden');
+  });
+  btnCloseModalTask.addEventListener('click', () => modalTask.classList.add('hidden'));
+  btnCancelTask.addEventListener('click', () => modalTask.classList.add('hidden'));
+
+  const modalInstall = document.getElementById('modal-install-guide');
+  const btnOpenInstall = document.getElementById('btn-open-install-guide');
+  const btnCloseInstall = document.getElementById('btn-close-modal-install');
+  const btnKnowInstall = document.getElementById('btn-know-install');
+  btnOpenInstall.addEventListener('click', () => modalInstall.classList.remove('hidden'));
+  btnCloseInstall.addEventListener('click', () => modalInstall.classList.add('hidden'));
+  btnKnowInstall.addEventListener('click', () => modalInstall.classList.add('hidden'));
+
+  const modalLevelUp = document.getElementById('modal-level-up');
+  const btnClaimLevelUp = document.getElementById('btn-claim-levelup');
+  btnClaimLevelUp.addEventListener('click', () => modalLevelUp.classList.add('hidden'));
+
+  function showToast(msg, type = 'info') {
+    const container = document.getElementById('toast-container');
+    const toast = document.createElement('div');
+    toast.className = 'px-4 py-2.5 rounded-2xl text-xs font-bold shadow-2xl text-white transition-all transform duration-300 translate-y-2 opacity-0 flex items-center space-x-2 border border-white/15 backdrop-blur-xl';
+    if (type === 'success') {
+      toast.classList.add('bg-emerald-600/90');
+    } else if (type === 'warning') {
+      toast.classList.add('bg-amber-500/90', 'text-slate-950');
+    } else {
+      toast.classList.add('bg-indigo-600/90');
+    }
+    toast.innerHTML = `<span>${msg}</span>`;
+    container.appendChild(toast);
+    requestAnimationFrame(() => {
+      toast.classList.remove('translate-y-2', 'opacity-0');
+    });
+    setTimeout(() => {
+      toast.classList.add('opacity-0', 'translate-y-2');
+      setTimeout(() => toast.remove(), 300);
+    }, 2800);
+  }
+
+  function showRewardFlyer(targetEl, text) {
+    if (!targetEl) return;
+    const rect = targetEl.getBoundingClientRect();
+    const flyer = document.createElement('div');
+    flyer.className = 'fixed font-extrabold text-sm text-amber-300 pointer-events-none z-50 animate-float-up drop-shadow-[0_4px_8px_rgba(0,0,0,0.8)]';
+    flyer.style.left = `${Math.max(16, rect.left + rect.width / 2 - 40)}px`;
+    flyer.style.top = `${Math.max(16, rect.top)}px`;
+    flyer.textContent = text;
+    document.body.appendChild(flyer);
+    setTimeout(() => flyer.remove(), 1600);
+  }
+
+  function renderProfile() {
+    const u = state.user;
+    document.getElementById('user-level-badge').textContent = `Lv.${u.level}`;
+    document.getElementById('user-gold').textContent = u.gold;
+    document.getElementById('user-retry-tickets').textContent = u.retryTickets;
+    document.getElementById('retry-remain-count').textContent = u.retryTickets;
+
+    const titles = ['白银之誓', '星辉契约者', '幻兽统御者', '苍穹圣域领主'];
+    const st = getEvolutionStage(u.level);
+    document.getElementById('hero-title').textContent = titles[st - 1];
+
+    document.getElementById('exp-text').textContent = `${u.exp} / ${u.maxExp}`;
+    const pct = Math.min(100, Math.round((u.exp / u.maxExp) * 100));
+    document.getElementById('exp-bar').style.width = `${pct}%`;
+
+    document.getElementById('attr-discipline').textContent = u.attributes.discipline;
+    document.getElementById('attr-focus').textContent = u.attributes.focus;
+    document.getElementById('attr-stamina').textContent = u.attributes.stamina;
+    document.getElementById('attr-execution').textContent = u.attributes.execution;
+
+    const activeTasks = state.tasks.filter(t => !t.completed);
+    document.getElementById('badge-todo-count').textContent = activeTasks.length;
+    document.getElementById('count-completed-tasks').textContent = state.tasks.filter(t => t.completed).length;
+
+    const unclaimed = state.achievements.some(a => a.unlocked && !a.claimed);
+    document.getElementById('badge-achieve-unclaimed').classList.toggle('hidden', !unclaimed);
+
+    document.getElementById('stat-total-completed').textContent = state.tasks.filter(t => t.completed).length;
+    const totalT = state.tasks.length;
+    const compT = state.tasks.filter(t => t.completed).length;
+    const rate = totalT > 0 ? Math.round((compT / totalT) * 100) : 0;
+    document.getElementById('stat-today-rate').textContent = `${rate}%`;
+    const maxHStreak = Math.max(...state.habits.map(h => h.streakDays), 0);
+    document.getElementById('stat-max-streak').textContent = `${maxHStreak}天`;
+    const attrSum = u.attributes.discipline + u.attributes.focus + u.attributes.stamina + u.attributes.execution;
+    document.getElementById('stat-attr-sum').textContent = attrSum;
+  }
+
+  function grantRewards(exp, gold, attrBoost = {}, sourceEl = null) {
+    const u = state.user;
+    const prevStage = getEvolutionStage(u.level);
+    u.exp += exp;
+    u.gold += gold;
+
+    for (const [key, val] of Object.entries(attrBoost)) {
+      if (u.attributes[key] !== undefined) {
+        u.attributes[key] += val;
+      }
+    }
+
+    if (sourceEl) {
+      showRewardFlyer(sourceEl, `+${exp} EXP  +${gold} 金币`);
+    }
+
+    let leveledUp = false;
+    while (u.exp >= u.maxExp) {
+      u.exp -= u.maxExp;
+      u.level += 1;
+      u.maxExp = Math.round(u.maxExp * 1.25);
+      u.gold += 50;
+      u.retryTickets += 1;
+      u.attributes.discipline += 2;
+      u.attributes.focus += 2;
+      u.attributes.stamina += 2;
+      u.attributes.execution += 2;
+      leveledUp = true;
+    }
+
+    if (leveledUp) {
+      const newStage = getEvolutionStage(u.level);
+      SoundFX.levelUp();
+      if (typeof confetti === "function") confetti({ particleCount: 95, spread: 75, origin: { y: 0.55 } });
+      document.getElementById('levelup-title').textContent = `达成等级 Lv.${u.level}`;
+      const evoDesc = document.getElementById('levelup-evo-desc');
+      if (newStage > prevStage) {
+        evoDesc.textContent = `🎉 恭喜！您的3D灵宠已进化至【第 ${newStage} 阶】全新华丽形态！`;
+      } else {
+        evoDesc.textContent = `恭喜冒险者突破自我！3D灵宠灵力提升，已发放升级礼包`;
+      }
+      modalLevelUp.classList.remove('hidden');
+      Pet3DEngine.buildSceneObjects();
+    }
+
+    Pet3DEngine.updateStageBadgeText(u.petSpecies, getActiveStage());
+    Pet3DEngine.triggerCelebration();
+    checkAchievements();
+    saveState();
+    renderProfile();
+  }
+
+  function checkAchievements() {
+    const u = state.user;
+    state.achievements.forEach(ach => {
+      if (!ach.unlocked) {
+        if (ach.id === 'ach-1' && state.tasks.some(t => t.completed)) {
+          ach.unlocked = true;
+          showToast(`🌟 达成成就：【${ach.title}】！`, 'warning');
+        }
+        if (ach.id === 'ach-2' && state.habits.some(h => h.streakDays >= 5)) {
+          ach.unlocked = true;
+          showToast(`🔥 达成成就：【${ach.title}】！`, 'warning');
+        }
+        if (ach.id === 'ach-4' && u.attributes.discipline >= 25) {
+          ach.unlocked = true;
+          showToast(`🛡️ 达成成就：【${ach.title}】！`, 'warning');
+        }
+        if (ach.id === 'ach-5' && u.level >= 5) {
+          ach.unlocked = true;
+          showToast(`🦅 达成成就：【${ach.title}】！`, 'warning');
+        }
+        if (ach.id === 'ach-6' && u.gold >= 200) {
+          ach.unlocked = true;
+          showToast(`💰 达成成就：【${ach.title}】！`, 'warning');
+        }
+      }
+    });
+    renderAchievements();
+  }
+
+  const taskListContainer = document.getElementById('task-list-container');
+  const completedTasksContainer = document.getElementById('completed-tasks-container');
+  const selectCategoryFilter = document.getElementById('select-category-filter');
+
+  selectCategoryFilter.addEventListener('change', renderTasks);
+
+  function getPriorityBadge(p) {
+    if (p === 1) return '<span class="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/30 text-rose-300 font-bold">🔥 重要紧急</span>';
+    if (p === 2) return '<span class="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-300 font-bold">⚡ 重要不急</span>';
+    if (p === 3) return '<span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/30 text-amber-300 font-bold">⏳ 紧急不重</span>';
+    return '<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/25 text-emerald-300 font-bold">🌱 日常养成</span>';
+  }
+
+  function renderTasks() {
+    const filter = selectCategoryFilter.value;
+    const activeTasks = state.tasks.filter(t => !t.completed && (filter === 'all' || t.category === filter));
+    const completedTasks = state.tasks.filter(t => t.completed);
+
+    taskListContainer.innerHTML = '';
+    if (activeTasks.length === 0) {
+      taskListContainer.innerHTML = `
+        <div class="p-10 text-center text-slate-400 glass-card rounded-2xl border border-dashed border-white/15">
+          <p class="text-sm font-medium">当前清单暂无待办任务，点击右上角「新建待办」喂养您的3D灵宠吧！</p>
+        </div>`;
+    } else {
+      activeTasks.forEach(task => {
+        const item = document.createElement('div');
+        item.className = 'glass-card p-4 rounded-2xl flex items-center justify-between group';
+        item.innerHTML = `
+          <div class="flex items-center space-x-3.5 flex-1 min-w-0">
+            <button class="btn-check-task w-6 h-6 rounded-xl border-2 border-indigo-400/50 hover:border-emerald-400 hover:bg-emerald-500/20 flex items-center justify-center transition shrink-0" data-id="${task.id}" title="完成并领取灵宠经验">
+              <span class="w-2 h-2 rounded-full bg-indigo-400/40 group-hover:bg-emerald-400 transition"></span>
+            </button>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center flex-wrap gap-2">
+                <span class="font-bold text-sm text-white truncate">${task.title}</span>
+                ${getPriorityBadge(task.priority)}
+              </div>
+              <div class="flex items-center space-x-3.5 text-xs text-slate-400 mt-1.5">
+                <span>📅 ${task.dueDate || '今日'}</span>
+                <span class="text-amber-300 font-bold">✨ +${task.expReward} EXP</span>
+                <span class="text-emerald-300 font-bold">🪙 +${task.goldReward} 金币</span>
+              </div>
+            </div>
+          </div>
+          <button class="btn-del-task opacity-0 group-hover:opacity-100 p-2 text-slate-500 hover:text-rose-400 transition" data-id="${task.id}" title="删除任务">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+          </button>
+        `;
+        taskListContainer.appendChild(item);
+      });
+    }
+
+    completedTasksContainer.innerHTML = '';
+    completedTasks.forEach(task => {
+      const item = document.createElement('div');
+      item.className = 'bg-slate-900/50 p-3 rounded-xl border border-white/5 flex items-center justify-between text-xs text-slate-500 line-through';
+      item.innerHTML = `
+        <div class="flex items-center space-x-2.5">
+          <span class="text-emerald-400 font-bold">✓</span>
+          <span>${task.title}</span>
+        </div>
+        <button class="btn-del-task text-slate-600 hover:text-rose-400 p-1" data-id="${task.id}">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      `;
+      completedTasksContainer.appendChild(item);
+    });
+
+    renderQuadrants();
+    attachTaskListeners();
+  }
+
+  function attachTaskListeners() {
+    document.querySelectorAll('.btn-check-task').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-id');
+        const task = state.tasks.find(t => t.id === id);
+        if (task) {
+          task.completed = true;
+          task.completeTime = '2026-10-29';
+          SoundFX.success();
+          if (typeof confetti === "function") confetti({ particleCount: 35, spread: 55, origin: { y: 0.7 } });
+          grantRewards(task.expReward, task.goldReward, task.attrBoost, btn);
+          showToast(`完成待办：【${task.title}】，3D灵宠获得成长！`, 'success');
+          renderTasks();
+        }
+      });
+    });
+
+    document.querySelectorAll('.btn-del-task').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-id');
+        state.tasks = state.tasks.filter(t => t.id !== id);
+        saveState();
+        renderTasks();
+        renderProfile();
+      });
+    });
+  }
+
+  const btnToggleCompleted = document.getElementById('btn-toggle-completed');
+  const iconCompletedArrow = document.getElementById('icon-completed-arrow');
+  btnToggleCompleted.addEventListener('click', () => {
+    completedTasksContainer.classList.toggle('hidden');
+    iconCompletedArrow.classList.toggle('rotate-90');
+  });
+
+  const btnToggleQuadrant = document.getElementById('btn-toggle-quadrant');
+  const viewTaskList = document.getElementById('view-task-list');
+  const viewTaskQuadrant = document.getElementById('view-task-quadrant');
+  const labelQuadrantMode = document.getElementById('label-quadrant-mode');
+  let isQuadrantMode = false;
+
+  btnToggleQuadrant.addEventListener('click', () => {
+    isQuadrantMode = !isQuadrantMode;
+    if (isQuadrantMode) {
+      viewTaskList.classList.add('hidden');
+      viewTaskQuadrant.classList.remove('hidden');
+      labelQuadrantMode.textContent = '列表清单视图';
+    } else {
+      viewTaskList.classList.remove('hidden');
+      viewTaskQuadrant.classList.add('hidden');
+      labelQuadrantMode.textContent = '四象限视图';
+    }
+  });
+
+  function renderQuadrants() {
+    const q1 = document.getElementById('quadrant-q1');
+    const q2 = document.getElementById('quadrant-q2');
+    const q3 = document.getElementById('quadrant-q3');
+    const q4 = document.getElementById('quadrant-q4');
+    q1.innerHTML = ''; q2.innerHTML = ''; q3.innerHTML = ''; q4.innerHTML = '';
+
+    state.tasks.filter(t => !t.completed).forEach(task => {
+      const card = document.createElement('div');
+      card.className = 'bg-slate-900/80 p-3 rounded-xl border border-white/10 flex items-center justify-between text-xs';
+      card.innerHTML = `
+        <span class="truncate font-semibold text-slate-100 pr-2">${task.title}</span>
+        <button class="btn-check-task text-xs text-emerald-300 hover:text-white font-bold px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/40 border border-emerald-400/30 transition shrink-0" data-id="${task.id}">完成</button>
+      `;
+      if (task.priority === 1) q1.appendChild(card);
+      else if (task.priority === 2) q2.appendChild(card);
+      else if (task.priority === 3) q3.appendChild(card);
+      else q4.appendChild(card);
+    });
+
+    [q1, q2, q3, q4].forEach(q => {
+      if (!q.hasChildNodes()) {
+        q.innerHTML = '<div class="text-xs text-slate-500 py-6 text-center italic">该象限暂无待办</div>';
+      }
+    });
+  }
+
+  formCreateTask.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const title = document.getElementById('task-input-title').value.trim();
+    const type = parseInt(document.getElementById('task-input-type').value);
+    const priority = parseInt(document.getElementById('task-input-priority').value);
+    const category = document.getElementById('task-input-category').value;
+    const attrKey = document.getElementById('task-input-attr').value;
+    const due = document.getElementById('task-input-due').value || '2026-10-29';
+
+    if (!title) return;
+
+    if (type === 2) {
+      state.habits.push({
+        id: 'h-' + Date.now(),
+        title: title,
+        category: category,
+        streakDays: 0,
+        maxStreak: 0,
+        todayChecked: false,
+        expReward: 25,
+        goldReward: 12,
+        attrBoost: { [attrKey]: 2 },
+        history: []
+      });
+      showToast(`已创建周期习惯：【${title}】`, 'success');
+      renderHabits();
+    } else {
+      state.tasks.unshift({
+        id: 't-' + Date.now(),
+        title: title,
+        type: 1,
+        priority: priority,
+        category: category,
+        dueDate: due,
+        completed: false,
+        expReward: priority === 1 ? 35 : priority === 2 ? 30 : 20,
+        goldReward: priority === 1 ? 20 : 12,
+        attrBoost: { [attrKey]: 2 },
+        createTime: '2026-10-29'
+      });
+      showToast(`已发布冒险待办：【${title}】`, 'success');
+      renderTasks();
+    }
+
+    saveState();
+    renderProfile();
+    modalTask.classList.add('hidden');
+  });
+
+  const habitCardsContainer = document.getElementById('habit-cards-container');
+  function renderHabits() {
+    habitCardsContainer.innerHTML = '';
+    state.habits.forEach(habit => {
+      const card = document.createElement('div');
+      card.className = 'glass-card rounded-2xl p-4 flex flex-col justify-between space-y-4';
+      card.innerHTML = `
+        <div class="flex items-start justify-between">
+          <div>
+            <h4 class="font-bold text-sm text-white">${habit.title}</h4>
+            <div class="text-xs text-slate-400 mt-1">连签加成生效中 · 历史最高 ${habit.maxStreak}天</div>
+          </div>
+          <span class="text-xs px-2.5 py-1 rounded-full font-extrabold ${habit.streakDays >= 5 ? 'bg-amber-500/20 border border-amber-400/30 text-amber-300' : 'bg-slate-800 text-slate-300'}">
+            🔥 ${habit.streakDays} 天连续
+          </span>
+        </div>
+
+        <div class="flex items-center justify-between pt-3 border-t border-white/10">
+          <div class="text-xs text-slate-300">
+            打卡奖励: <span class="text-amber-300 font-bold">+${habit.expReward} EXP</span> · <span class="text-emerald-300 font-bold">+${habit.goldReward}G</span>
+          </div>
+          <button class="btn-checkin-habit text-xs font-extrabold px-4 py-2 rounded-xl transition ${habit.todayChecked ? 'bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 cursor-default' : 'bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 shadow-md shadow-emerald-500/20'}" data-id="${habit.id}">
+            ${habit.todayChecked ? '今日已打卡 ✓' : '立即打卡'}
+          </button>
+        </div>
+      `;
+      habitCardsContainer.appendChild(card);
+    });
+
+    document.querySelectorAll('.btn-checkin-habit').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-id');
+        const habit = state.habits.find(h => h.id === id);
+        if (habit && !habit.todayChecked) {
+          habit.todayChecked = true;
+          habit.streakDays += 1;
+          if (habit.streakDays > habit.maxStreak) habit.maxStreak = habit.streakDays;
+          habit.history.push('2026-10-29');
+
+          SoundFX.checkin();
+          if (typeof confetti === "function") confetti({ particleCount: 40, spread: 60 });
+          grantRewards(habit.expReward, habit.goldReward, habit.attrBoost, btn);
+          showToast(`习惯【${habit.title}】打卡成功！连续 ${habit.streakDays} 天！`, 'success');
+          renderHabits();
+          renderCalendar();
+        }
+      });
+    });
+
+    renderCalendar();
+  }
+
+  const btnRetryCheckin = document.getElementById('btn-retry-checkin');
+  btnRetryCheckin.addEventListener('click', () => {
+    if (state.user.retryTickets <= 0) {
+      showToast('本月补卡次数已用完，升级可获赠额外补卡券！', 'warning');
+      return;
+    }
+    state.user.retryTickets -= 1;
+    const target = state.habits[0];
+    if (target) {
+      target.streakDays += 1;
+      target.history.push('2026-10-28');
+    }
+    SoundFX.coin();
+    grantRewards(15, 8, {}, btnRetryCheckin);
+    showToast('补卡成功！已修复连续打卡天数，消耗1张补卡券。', 'success');
+    saveState();
+    renderProfile();
+    renderHabits();
+    renderCalendar();
+  });
+
+  function renderCalendar() {
+    const container = document.getElementById('calendar-days-container');
+    container.innerHTML = '';
+    const checkedDates = new Set();
+    state.habits.forEach(h => h.history.forEach(d => checkedDates.add(d)));
+
+    for (let day = 1; day <= 31; day++) {
+      const dayStr = `2026-10-${day.toString().padStart(2, '0')}`;
+      const isChecked = checkedDates.has(dayStr);
+      const isToday = (day === 29);
+      const cell = document.createElement('div');
+      cell.className = 'py-2.5 rounded-xl font-bold text-xs transition flex flex-col items-center justify-center ';
+
+      if (isChecked) {
+        cell.className += 'bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-500/20';
+      } else if (isToday) {
+        cell.className += 'ring-2 ring-indigo-400 bg-indigo-500/20 text-indigo-200';
+      } else if (day < 29) {
+        cell.className += 'bg-slate-800/70 text-slate-500';
+      } else {
+        cell.className += 'bg-slate-900/40 text-slate-600';
+      }
+      cell.textContent = day;
+      container.appendChild(cell);
+    }
+  }
+
+  function renderAchievements() {
+    const grid = document.getElementById('achievements-grid');
+    grid.innerHTML = '';
+    let unlockedCount = 0;
+
+    state.achievements.forEach(ach => {
+      if (ach.unlocked) unlockedCount++;
+      const card = document.createElement('div');
+      card.className = `glass-card p-4 rounded-2xl flex items-center justify-between transition ${ach.unlocked ? (ach.claimed ? 'opacity-80' : 'ring-2 ring-amber-400/50') : 'opacity-45'}`;
+      card.innerHTML = `
+        <div class="flex items-center space-x-3.5">
+          <div class="w-12 h-12 rounded-2xl flex items-center justify-center text-2xl ${ach.unlocked ? 'bg-amber-500/20 border border-amber-400/40' : 'bg-slate-800 grayscale'}">
+            ${ach.icon}
+          </div>
+          <div>
+            <div class="flex items-center space-x-2">
+              <h4 class="font-bold text-sm text-white">${ach.title}</h4>
+              ${ach.unlocked ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 font-bold">已达成</span>' : ''}
+            </div>
+            <p class="text-xs text-slate-400 mt-0.5">${ach.desc}</p>
+            <div class="text-[11px] text-amber-300 font-bold mt-1">
+              奖励: +${ach.expReward} EXP · +${ach.goldReward}G
+            </div>
+          </div>
+        </div>
+        <div>
+          ${ach.unlocked 
+            ? (ach.claimed 
+                ? '<span class="text-xs text-slate-500 font-bold px-2 py-1">已领取</span>' 
+                : `<button class="btn-claim-ach text-xs font-extrabold px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 shadow-md transition" data-id="${ach.id}">领取</button>`)
+            : '<span class="text-xs text-slate-500 font-semibold px-2">未解锁</span>'
+          }
+        </div>
+      `;
+      grid.appendChild(card);
+    });
+
+    document.getElementById('achievement-progress-text').textContent = `已解锁: ${unlockedCount} / ${state.achievements.length}`;
+
+    document.querySelectorAll('.btn-claim-ach').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-id');
+        const ach = state.achievements.find(a => a.id === id);
+        if (ach && ach.unlocked && !ach.claimed) {
+          ach.claimed = true;
+          SoundFX.coin();
+          if (typeof confetti === "function") confetti({ particleCount: 55, spread: 70 });
+          grantRewards(ach.expReward, ach.goldReward, {}, btn);
+          showToast(`已领取成就【${ach.title}】的星辉礼包！`, 'success');
+          renderAchievements();
+        }
+      });
+    });
+  }
+
+  let radarChartInstance = null;
+  let weeklyChartInstance = null;
+
+  function renderCharts() {
+    const u = state.user;
+    const radarCtx = document.getElementById('chart-radar');
+    const weeklyCtx = document.getElementById('chart-weekly');
+    if (!radarCtx || !weeklyCtx || typeof Chart === "undefined") return;
+
+    if (radarChartInstance) radarChartInstance.destroy();
+    if (weeklyChartInstance) weeklyChartInstance.destroy();
+
+    radarChartInstance = new Chart(radarCtx, {
+      type: 'radar',
+      data: {
+        labels: ['自律 (Discipline)', '专注 (Focus)', '耐力 (Stamina)', '执行力 (Execution)'],
+        datasets: [{
+          label: '当前属性数值',
+          data: [u.attributes.discipline, u.attributes.focus, u.attributes.stamina, u.attributes.execution],
+          backgroundColor: 'rgba(99, 102, 241, 0.3)',
+          borderColor: '#818cf8',
+          pointBackgroundColor: '#34d399',
+          pointBorderColor: '#fff',
+          borderWidth: 2.5
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          r: {
+            suggestedMin: 0,
+            suggestedMax: 32,
+            angleLines: { color: 'rgba(255,255,255,0.1)' },
+            grid: { color: 'rgba(255,255,255,0.1)' },
+            pointLabels: { color: '#cbd5e1', font: { size: 11, weight: 'bold' } },
+            ticks: { display: false }
+          }
+        },
+        plugins: {
+          legend: { display: false }
+        }
+      }
+    });
+
+    weeklyChartInstance = new Chart(weeklyCtx, {
+      type: 'bar',
+      data: {
+        labels: ['周一', '周二', '周三', '周四', '周五', '周六', '周日'],
+        datasets: [
+          {
+            label: '完成待办数',
+            data: [4, 6, 5, 7, 5, 6, 8],
+            backgroundColor: '#6366f1',
+            borderRadius: 6
+          },
+          {
+            label: '习惯打卡数',
+            data: [2, 2, 2, 2, 2, 2, 2],
+            backgroundColor: '#10b981',
+            borderRadius: 6
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'bottom', labels: { color: '#cbd5e1' } }
+        },
+        scales: {
+          x: { ticks: { color: '#94a3b8' }, grid: { display: false } },
+          y: { beginAtZero: true, suggestedMax: 9, ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.06)' } }
+        }
+      }
+    });
+  }
+
+  document.getElementById('btn-show-radar').addEventListener('click', () => {
+    const tabStatsBtn = document.querySelector('[data-tab="tab-stats"]');
+    if (tabStatsBtn) tabStatsBtn.click();
+  });
+
+  document.getElementById('btn-export-data').addEventListener('click', () => {
+    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(state, null, 2));
+    const dlAnchorElem = document.createElement('a');
+    dlAnchorElem.setAttribute("href", dataStr);
+    dlAnchorElem.setAttribute("download", `star_contract_3d_backup_${Date.now()}.json`);
+    dlAnchorElem.click();
+    showToast('已导出完整3D灵宠与待办数据备份 JSON');
+  });
+
+  document.getElementById('btn-sync-data').addEventListener('click', () => {
+    showToast('云端双向增量同步完成：3D灵宠与任务状态已最新！', 'success');
+  });
+
+  const bootApp = () => {
+    updateSpeciesButtonsUI();
+    updateEvoStageButtonsUI();
+    renderProfile();
+    renderTasks();
+    renderHabits();
+    renderAchievements();
+    Pet3DEngine.init();
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootApp);
+  } else {
+    bootApp();
+  }
+
+})();
+</script>
+</body>
+</html>

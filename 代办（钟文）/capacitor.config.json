@@ -1,0 +1,9 @@
+{
+  "appId": "com.starcontract.todorpg",
+  "appName": "星之契约待办",
+  "webDir": "src",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  }
+}
